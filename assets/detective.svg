@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024">
+  <defs>
+    <clipPath id="lens"><circle cx="174" cy="150" r="39"/></clipPath>
+    <clipPath id="brim"><path d="M48 104 C58 40 198 40 208 104 Z"/></clipPath>
+  </defs>
+  <!-- ears -->
+  <path d="M46 118 L40 52 Q41 44 49 48 L98 80 Z" fill="#E8893B"/>
+  <path d="M210 118 L216 52 Q215 44 207 48 L158 80 Z" fill="#E8893B"/>
+  <path d="M55 96 L52 64 L78 82 Z" fill="#F7C9A3"/>
+  <path d="M201 96 L204 64 L178 82 Z" fill="#F7C9A3"/>
+  <!-- head -->
+  <path d="M128 72 C188 72 220 108 220 154 C220 204 180 230 128 230 C76 230 36 204 36 154 C36 108 68 72 128 72 Z" fill="#F29A4A"/>
+  <!-- cheeks and muzzle -->
+  <path d="M128 168 C160 162 178 180 176 200 C172 222 150 229 128 229 C106 229 84 222 80 200 C78 180 96 162 128 168 Z" fill="#FFF3E2"/>
+  <!-- stripes -->
+  <g stroke="#D97526" stroke-width="8" stroke-linecap="round">
+    <path d="M40 146 L62 150"/><path d="M39 168 L60 167"/><path d="M216 172 L200 171"/>
+  </g>
+  <!-- left eye -->
+  <ellipse cx="88" cy="148" rx="13" ry="16" fill="#2A2320"/>
+  <circle cx="92.500" cy="141.500" r="4.600" fill="#FFFFFF"/>
+  <!-- nose and mouth -->
+  <path d="M119 180 Q128 175 137 180 Q134 191 128 192 Q122 191 119 180 Z" fill="#B4513D"/>
+  <path d="M128 192 V200 M128 200 Q120 210 110 204 M128 200 Q136 210 146 204" fill="none" stroke="#8A4A33" stroke-width="4.500" stroke-linecap="round"/>
+  <!-- magnifier -->
+  <path d="M204 184 L236 222" stroke="#5A3A22" stroke-width="18" stroke-linecap="round"/>
+  <path d="M204 184 L236 222" stroke="#8B5E37" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="174" cy="150" r="43" fill="#DDF1F7"/>
+  <g clip-path="url(#lens)">
+    <rect x="130" y="106" width="90" height="90" fill="#F7B475"/>
+    <ellipse cx="172" cy="150" rx="24" ry="29" fill="#2A2320"/>
+    <circle cx="181" cy="138" r="8.500" fill="#FFFFFF"/>
+    <circle cx="164" cy="163" r="4" fill="#FFFFFF" opacity=".75"/>
+    <path d="M138 128 Q150 108 172 110" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity=".65"/>
+  </g>
+  <circle cx="174" cy="150" r="43" fill="none" stroke="#3B2A1E" stroke-width="10"/>
+  <circle cx="174" cy="150" r="43" fill="none" stroke="#E3B65B" stroke-width="4"/>
+  <!-- deerstalker -->
+  <path d="M50 103 C58 34 198 34 206 103 Z" fill="#8C6239"/>
+  <g clip-path="url(#brim)" stroke-width="5" opacity=".55">
+    <g stroke="#6B4726"><path d="M78 36 V110"/><path d="M111 30 V110"/><path d="M145 30 V110"/><path d="M178 36 V110"/><path d="M40 70 H216"/></g>
+    <g stroke="#C79A60"><path d="M94 34 V110"/><path d="M128 28 V110"/><path d="M162 34 V110"/><path d="M40 56 H216"/><path d="M40 85 H216"/></g>
+  </g>
+  <g transform="translate(0 9)"><path d="M128 40 Q112 28 100 36 Q104 47 124 47 Z" fill="#5E3E22"/><path d="M128 40 Q144 28 156 36 Q152 47 132 47 Z" fill="#5E3E22"/><circle cx="128" cy="43" r="6.500" fill="#44301B"/></g>
+  <path d="M24 108 Q30 92 52 94 Q128 78 204 94 Q226 92 232 108 Q222 118 200 111 Q128 98 56 111 Q34 118 24 108 Z" fill="#6E4A29"/>
+  <path d="M52 94 Q128 78 204 94 L202 100 Q128 85 54 100 Z" fill="#3F2B19"/>
+</svg>

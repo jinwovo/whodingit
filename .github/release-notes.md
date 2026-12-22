@@ -1,0 +1,7 @@
+Download **whodingit.exe** below and run it. A cat moves in next to the clock. Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> after the next mystery ding, or right-click the cat and choose **Stage a crime** to see it work right away.
+
+The exe is not signed, so your browser or Windows may warn you the first time. In the Windows warning, choose **More info**, then **Run anyway**. If you have the [GitHub CLI](https://cli.github.com), you can check that the exe was built from this source by GitHub Actions:
+
+```
+gh attestation verify whodingit.exe --repo jinwovo/whodingit
+```

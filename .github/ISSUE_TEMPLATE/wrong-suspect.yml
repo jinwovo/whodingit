@@ -1,0 +1,41 @@
+name: Wrong suspect
+description: whodingit blamed the wrong app, or nobody at all
+labels: [wrong suspect]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What happened?
+      options:
+        - A sound
+        - A black window
+        - Something took the focus
+    validations:
+      required: true
+  - type: input
+    id: culprit
+    attributes:
+      label: Who really did it?
+      description: The app, and what it was doing, as far as you know.
+    validations:
+      required: true
+  - type: textarea
+    id: card
+    attributes:
+      label: What did the card say?
+      description: Click **Copy picture** on the card and paste it here. It shows only that one case.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R and run `winver`.
+      placeholder: Windows 11, 24H2, build 26100
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Can you make it happen again? Is anything unusual running, such as a screen recorder or a remote desktop?

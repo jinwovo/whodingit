@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>whodingit demo</title>
+<!-- The desktop is a drawing. The cards are drawn by the real app. See make.mjs. -->
+<style>
+  * { margin: 0; box-sizing: border-box }
+  body { width: 880px; height: 495px; overflow: hidden; background: transparent; font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif }
+  #desk { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; background: linear-gradient(#1b2145 0%, #343a72 46%, #6a5a93 74%, #b07f95 100%) }
+  #sky { position: absolute; inset: 0 }
+  #editor { position: absolute; left: 40px; top: 36px; width: 520px; height: 318px; border-radius: 9px; overflow: hidden; background: #fbfaf7; box-shadow: 0 14px 40px #0007 }
+  #editor header { height: 34px; background: #ece8e0; color: #6b645a; font-size: 12px; line-height: 34px; padding-left: 14px }
+  #editor header b { position: absolute; right: 14px; top: 0; font-weight: 400; letter-spacing: 12px; color: #a59d90 }
+  #text { padding: 22px 26px; font: 21px/36px "Courier New", monospace; font-weight: 700; color: #2b2722; white-space: pre-wrap }
+  #caret { display: inline-block; width: 2px; height: 23px; background: #2b2722; vertical-align: -4px; margin-left: 1px }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: #191d36e8; display: flex; align-items: center; justify-content: center; gap: 13px }
+  #bar i { width: 26px; height: 26px; border-radius: 7px }
+  #tray { position: absolute; right: 16px; display: flex; align-items: center; gap: 12px; color: #e8e9f5; font-size: 12px }
+  #tray img { width: 22px; height: 22px }
+  #ding { position: absolute; right: 40px; bottom: 54px; opacity: 0; width: 250px; height: 190px }
+  #cmd { visibility: hidden; position: absolute; left: 215px; top: 92px; width: 450px; height: 262px; background: #0c0c0c; border: 1px solid #555; box-shadow: 0 10px 34px #000a }
+  #cmd header { height: 30px; background: #fff; color: #222; font-size: 12px; line-height: 30px; padding-left: 10px }
+  #cmd header b { position: absolute; right: 12px; font-weight: 400; letter-spacing: 12px }
+  #keys { opacity: 0; position: absolute; left: 42px; bottom: 62px; display: flex; gap: 9px; align-items: center }
+  #keys span { height: 50px; min-width: 50px; padding: 0 15px; border-radius: 9px; background: #fffdf8; border: 1px solid #cfc7b8; box-shadow: 0 5px 0 #b9ae9b, 0 9px 16px #0006; color: #2b2722; font-size: 18px; font-weight: 600; display: flex; align-items: center; justify-content: center }
+  #card { position: absolute; right: -12px; transform-origin: 100% 100% }
+</style>
+<div id="desk">
+  <svg id="sky" viewBox="0 0 880 495">
+    <circle cx="742" cy="92" r="46" fill="#f6e7c4"/><circle cx="726" cy="80" r="9" fill="#e6d3a6"/><circle cx="752" cy="108" r="13" fill="#e6d3a6"/><circle cx="760" cy="78" r="5" fill="#e6d3a6"/>
+    <g fill="#fff"><circle cx="604" cy="52" r="1.500"/><circle cx="650" cy="140" r="1.200"/><circle cx="838" cy="44" r="1.400"/><circle cx="820" cy="172" r="1.200"/><circle cx="676" cy="38" r="1"/><circle cx="596" cy="196" r="1.200"/><circle cx="22" cy="30" r="1.200"/><circle cx="862" cy="128" r="1"/><circle cx="700" cy="206" r="1"/></g>
+    <path fill="#2a2850" d="M0 495V372h40v-34h46v52h30v-74h20v-18h10v18h22v92h44v-44h52v60h26v-96h56v22h28v88h34v-60h40v-30h14v30h28v74h30v-118h48v142h36v-70h60v36h38v-92h20v-24h10v24h24v96h36v-52h52v-30h46v141z"/>
+    <g fill="#f4c56a" opacity=".85"><path d="M52 352h6v8h-6zM66 352h6v8h-6zM52 370h6v8h-6zM128 334h6v8h-6zM142 356h6v8h-6zM128 378h6v8h-6zM290 340h6v8h-6zM306 360h6v8h-6zM322 340h6v8h-6zM434 372h6v8h-6zM512 330h6v8h-6zM530 350h6v8h-6zM512 370h6v8h-6zM606 402h6v8h-6zM700 344h6v8h-6zM714 366h6v8h-6zM700 388h6v8h-6zM846 372h6v8h-6zM780 390h6v8h-6z"/></g>
+  </svg>
+  <div id="editor"><header>my-detective-novel.txt<b>—□✕</b></header><div id="text"><span id="typed"></span><span id="caret"></span></div></div>
+  <div id="cmd"><header>C:\Windows\System32\cmd.exe<b>—□✕</b></header></div>
+  <svg id="ding" viewBox="0 0 250 190">
+    <path id="burst" fill="#ffd34d" stroke="#2b2722" stroke-width="4" stroke-linejoin="round" d="M125 12l18 30 32-20 2 35 38-5-16 32 37 14-34 19 22 30-37 1 1 34-32-17-15 32-21-28-28 24-6-33-36 10 11-34-37-7 28-24-26-27 37-3-8-35 33 13z"/>
+    <text x="126" y="112" text-anchor="middle" font-family="Bahnschrift" font-weight="700" font-size="45" fill="#2b2722">DING!</text>
+  </svg>
+  <div id="keys"><span><svg width="21" height="21" viewBox="0 0 21 21"><path fill="#2b2722" d="M0 0h10v10H0zM11 0h10v10H11zM0 11h10v10H0zM11 11h10v10H11z"/></svg></span><span>Shift</span><span>D</span></div>
+  <div id="bar"><i style="background:#5b8def"></i><i style="background:#f2b84b"></i><i style="background:#7a4fe0"></i><i style="background:#17967a"></i><i style="background:#e0503f"></i>
+    <div id="tray"><img src="../../assets/detective.svg"><svg width="19" height="16" viewBox="0 0 19 16"><path fill="#e8e9f5" d="M0 5h4l5-5v16l-5-5H0z"/><path fill="none" stroke="#e8e9f5" stroke-width="1.700" stroke-linecap="round" d="M12 5q2 3 0 6M15 2.500q4 5.500 0 11"/></svg>11:47 PM</div></div>
+  <img id="card">
+</div>
+<script>
+  // Everything on screen is a function of time, in seconds.
+  const $ = id => document.getElementById(id), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+  const LINES = [[0.5, 'It was a quiet night.\n'], [2.65, 'Hang on. Who was that?\n'], [8.0, '\nWhere was I. Too quiet.']]
+  const KEY = 0.045, DING = 1.75, FLASH = [9.55, 9.69], ASK = [3.95, 10.75], CLOSE = [7.6, 15.2]
+  const END = 15.7
+  const cards = [1, 2].map(act => [0, 1, 2, 3].map(i => Object.assign(new Image, { src: `../../target/pictures/act${act}-${i}.png` })))
+  const ready = Promise.all(cards.flat().map(i => i.decode())).then(() => END)
+
+  function render(t) {
+    let typed = '', busy = false
+    for (const [from, line] of LINES) {
+      const n = clamp(Math.floor((t - from) / KEY), 0, line.length)
+      typed += line.slice(0, n)
+      busy ||= n > 0 && n < line.length
+    }
+    $('typed').textContent = typed
+    const caret = busy || Math.floor(t / 0.5) % 2 === 0
+    $('caret').style.opacity = +caret
+
+    const d = t - DING, pop = d < 0 ? 0 : d < 0.12 ? d / 0.12 * 1.15 : d < 0.2 ? 1.15 - (d - 0.12) / 0.08 * 0.15 : 1
+    const fade = clamp((1.15 - d) / 0.2)
+    Object.assign($('ding').style, { transform: `rotate(-7deg) scale(${pop})`, opacity: d < 0 ? 0 : fade })
+
+    const flash = t >= FLASH[0] && t < FLASH[1]
+    $('cmd').style.visibility = flash ? 'visible' : 'hidden'
+
+    let keys = 0, press = 0, state = [typed.length, caret, d > 0 && d < 1.2 ? d.toFixed(2) : '', flash]
+    $('card').style.opacity = 0
+    ASK.forEach((ask, act) => {
+      const a = t - ask
+      keys = Math.max(keys, clamp(a / 0.12) * clamp((1.25 - a) / 0.15))
+      press = Math.max(press, a > 0.42 && a < 0.72 ? 1 : 0)
+      // The same timing as in the app: slide in for 170 ms, stamp at 260 ms for 120 ms.
+      const c = (a - 0.55) * 1000, gone = clamp((t - CLOSE[act]) / 0.12)
+      if (c < 0 || gone >= 1) return
+      const p = clamp(c / 170), eased = 1 - (1 - p) ** 3, s = clamp((c - 260) / 120)
+      const image = cards[act][s <= 0 ? 0 : s < 0.45 ? 1 : s < 0.9 ? 2 : 3]
+      const card = $('card')
+      if (card.src !== image.src) card.src = image.src
+      Object.assign(card.style, { width: image.naturalWidth / 2 + 'px', bottom: 44 - 12 - (1 - eased) * 18 + 'px', opacity: eased * (1 - gone) })
+      state.push(p, s, gone)
+    })
+    Object.assign($('keys').style, { opacity: keys, transform: `translateY(${(1 - keys) * 10}px)` })
+    for (const k of $('keys').children) Object.assign(k.style, press ? { transform: 'translateY(4px)', boxShadow: '0 1px 0 #b9ae9b, 0 3px 6px #0006', background: '#ffe39a' } : { transform: '', boxShadow: '', background: '' })
+    return JSON.stringify([...state, keys, press])
+  }
+  if (location.hash) ready.then(() => render(+location.hash.slice(1)))
+  else ready.then(() => { const t0 = performance.now(); (function loop() { render((performance.now() - t0) / 1000 % END); requestAnimationFrame(loop) })() })
+</script>

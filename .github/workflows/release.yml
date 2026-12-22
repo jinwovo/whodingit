@@ -1,0 +1,31 @@
+# Push a tag such as v0.1.0 to publish a release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag matches the version in Cargo.toml
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Cargo.toml says $version, the tag says $env:GITHUB_REF_NAME" }
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      # Lets anyone check that the exe was built here, from this source.
+      - uses: actions/attest@v4
+        with:
+          subject-path: target/release/whodingit.exe
+      - run: gh release create $env:GITHUB_REF_NAME target/release/whodingit.exe --title "whodingit $env:GITHUB_REF_NAME" --notes-file .github/release-notes.md --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
