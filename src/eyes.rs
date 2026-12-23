@@ -3,6 +3,7 @@
 //! Windows reports these events to any program that asks. Window titles and contents are never read.
 
 use std::cell::RefCell;
+use std::cmp::Reverse;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -21,7 +22,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::app::{News, Post, TIMER_EYES};
 use crate::case::{span, Case, Icon, Kind, Remedy, Verdict};
 use crate::ears::{LAST_CTRL, LAST_NAV};
-use crate::suspects::{file_name, now, service_in, Lineup, Suspect};
+use crate::errand::{self, Errand};
+use crate::suspects::{is_for_console, now, service_in, stem, Lineup, Suspect};
 use crate::tasks;
 
 /// A console that stays open longer than this did not flash. You can read its title yourself.
@@ -172,6 +174,28 @@ fn is_explorer(s: &Suspect) -> bool {
     s.exe.eq_ignore_ascii_case("explorer.exe")
 }
 
+fn is_service_host(s: &Suspect) -> bool {
+    s.exe.eq_ignore_ascii_case("svchost.exe")
+}
+
+/// They start programs because you, or a task, asked them to.
+fn is_root(s: &Suspect) -> bool {
+    const ROOTS: [&str; 11] = [
+        "explorer.exe",
+        "svchost.exe",
+        "services.exe",
+        "wininit.exe",
+        "winlogon.exe",
+        "windowsterminal.exe",
+        "wezterm-gui.exe",
+        "alacritty.exe",
+        "mintty.exe",
+        "conemu64.exe",
+        "conemuc64.exe",
+    ];
+    ROOTS.contains(&s.exe.to_ascii_lowercase().as_str())
+}
+
 fn is_open(window: HWND) -> bool {
     unsafe { IsWindow(Some(window)).as_bool() && IsWindowVisible(window).as_bool() }
 }
@@ -207,6 +231,72 @@ impl Entrance {
                     || self.by_explorer && self.age < self.nav + 500
                     // Store apps are started by a service. The time gives them away.
                     || self.age.abs_diff(self.nav) < LAUNCH_MS)
+    }
+}
+
+/// What is behind a console window. Positions count from the program in the window up to its
+/// parent, its parent's parent and so on.
+#[derive(Debug, Default)]
+struct Story {
+    guilty: usize,
+    /// The script or package that is guilty, if the program that runs it is just a messenger.
+    name: Option<String>,
+    /// What ran in the window, such as `git status`.
+    ran: Option<String>,
+    /// The script that ran it on behalf of the culprit, such as `format.js`.
+    via: Option<String>,
+    boss: Option<usize>,
+    boss_name: Option<String>,
+}
+
+impl Story {
+    /// Windows opens a window for every console program, unless its parent says not to. So the
+    /// parent is to blame, and not the tool in the window. That tool is only what it `ran`.
+    /// Apps with a window of their own sometimes open a console as well. They have `own_window`.
+    fn behind(chain: &[Suspect], own_window: bool) -> Story {
+        let errands: Vec<_> = chain.iter().map(errand::of).collect();
+        let script = |i: usize| match &errands[i] {
+            Some(Errand::Script(s) | Errand::Package(s)) => Some(s.clone()),
+            _ => None,
+        };
+        let is_somebody =
+            |i: usize| !errand::is_go_between(&chain[i].exe) || matches!(errands[i], Some(Errand::Package(_)));
+        let weight = |i: usize| match i {
+            0 if own_window => 5,
+            0 if !errand::is_go_between(&chain[0].exe) && !chain[0].is_part_of_windows() => 3,
+            i if i > 0 && is_somebody(i) => 4,
+            i if script(i).is_some() => 2,
+            i => !errand::is_blank(&chain[i].exe) as u8,
+        };
+        // Whoever started Explorer or the terminal has nothing to do with it.
+        let top = chain.iter().position(is_root).unwrap_or(chain.len()).max(1);
+        let guilty = (0..top).max_by_key(|&i| (weight(i), Reverse(i))).unwrap_or(0);
+
+        let label = errands[0].as_ref().map(|e| e.label().to_string());
+        let ran = if guilty > 0 {
+            Some(label.unwrap_or_else(|| chain[0].exe.clone()))
+        } else {
+            label.filter(|l| script(0).is_none() && !l.eq_ignore_ascii_case(stem(&chain[0].exe)))
+        };
+        let via = (1..guilty).filter_map(script).find(|s| Some(s) != ran.as_ref());
+
+        // The Task Scheduler beats the script in between, because that is where you can stop it.
+        let next = (guilty + 1..chain.len()).find(|&i| is_somebody(i));
+        let boss = next
+            .filter(|&i| is_service_host(&chain[i]))
+            .or_else(|| (guilty + 1..next.unwrap_or(chain.len())).find(|&i| script(i).is_some()))
+            .or(next)
+            .or((guilty + 1 < chain.len()).then_some(guilty + 1));
+        Story { guilty, name: script(guilty), ran, via, boss, boss_name: boss.and_then(script) }
+    }
+
+    fn told(&self, lasted: Duration) -> String {
+        let time = span(lasted);
+        match (&self.ran, &self.via) {
+            (Some(ran), Some(via)) => format!("{via} ran {ran} for {time}"),
+            (Some(ran), None) => format!("Ran {ran} for {time}"),
+            (None, _) => format!("Its window was open for {time}"),
+        }
     }
 }
 
@@ -307,8 +397,11 @@ impl Eyes {
                     let mut case = self.name_console(client, Duration::ZERO);
                     case.kind = Kind::Focus;
                     case.lasted = None;
-                    case.what = what;
-                    self.post.send(News::Case(case));
+                    case.what = match &case.ran {
+                        Some(ran) => format!("{what} when it ran {ran}"),
+                        None => what,
+                    };
+                    self.post.send(News::Case(Box::new(case)));
                 }
             }
         }
@@ -330,7 +423,7 @@ impl Eyes {
             Some(client) => self.name_console(client, lasted),
             None => Case::unnamed(Kind::Flash),
         };
-        self.post.send(News::Case(case));
+        self.post.send(News::Case(Box::new(case)));
     }
 
     fn program_in(&mut self, c: &Console) -> Option<Suspect> {
@@ -342,10 +435,10 @@ impl Eyes {
         self.lineup.child_of(owner.pid).or_else(|| self.lineup.find(owner.parent))
     }
 
-    /// A process, its parent, its parent's parent and so on.
-    fn ancestry(&mut self, s: &Suspect) -> Vec<Suspect> {
+    /// A process, its parent, its parent's parent and so on, for this many generations.
+    fn ancestry(&mut self, s: &Suspect, generations: usize) -> Vec<Suspect> {
         let mut chain = vec![s.clone()];
-        while chain.len() < 8 {
+        while chain.len() < generations {
             let last = chain.last().unwrap();
             // A parent that started later is a different process that got the same number.
             let Some(p) = self.lineup.find(last.parent).filter(|p| p.pid != 0 && p.started <= last.started) else {
@@ -356,41 +449,35 @@ impl Eyes {
         chain
     }
 
-    /// The program in the window is often just `cmd.exe`. The one to blame is whoever ran it.
     fn name_console(&mut self, client: Suspect, lasted: Duration) -> Case {
-        let mut chain = self.ancestry(&client);
+        // A coding agent, its shell, npm, another shell, a hook, git: family trees can get tall.
+        let mut chain = self.ancestry(&client, 16);
         // Explicit console hosts in between are furniture.
         let mut first = true;
         chain.retain(|s| std::mem::take(&mut first) || !is_console_host(s));
-        let is_root = |s: &Suspect| {
-            ["explorer.exe", "svchost.exe", "services.exe", "wininit.exe", "winlogon.exe"]
-                .contains(&s.exe.to_ascii_lowercase().as_str())
-        };
-        let guilty = chain.iter().position(|s| !s.is_go_between() && !is_root(s)).unwrap_or(0);
-        let boss = chain.get(guilty + 1).cloned();
-        let who = chain.swap_remove(guilty);
+        let own_window = client.path.as_deref().is_some_and(|p| !is_for_console(p));
+        let story = Story::behind(&chain, own_window);
 
-        let script = who.is_go_between().then(|| who.command.as_deref().and_then(script_in)).flatten();
-        let mut case = Case::new(Kind::Flash, Verdict::Caught, script.unwrap_or_else(|| who.name()), who.exe.clone());
+        let who = &chain[story.guilty];
+        let name = story.name.clone().unwrap_or_else(|| who.name());
+        let mut case = Case::new(Kind::Flash, Verdict::Caught, name, who.exe.clone());
         case.pid = client.pid;
         case.lasted = Some(lasted);
-        case.what = if guilty == 0 {
-            format!("Its window was open for {}", span(lasted))
-        } else {
-            format!("Ran {} for {}", client.exe, span(lasted))
-        };
+        case.what = story.told(lasted);
         case.icon = who.path.clone().map_or(Icon::Unknown, Icon::File);
         case.path = who.path.clone();
-        if let Some(boss) = boss {
-            let service = boss.exe.eq_ignore_ascii_case("svchost.exe").then(|| service_in(boss.pid)).flatten();
+        if let Some(i) = story.boss {
+            let boss = &chain[i];
+            let service = is_service_host(boss).then(|| service_in(boss.pid)).flatten();
             if service.as_ref().is_some_and(|s| s.key.eq_ignore_ascii_case("Schedule")) {
                 case.remedy = Some(Remedy::Tasks);
-                if let Some(command) = who.command.clone() {
+                if let Some(command) = chain[i - 1].command.clone() {
                     self.look_up_task(client.pid, command);
                 }
             }
-            case.started_by = Some(service.map_or_else(|| boss.name(), |s| s.name));
+            case.started_by = story.boss_name.or(service.map(|s| s.name)).or_else(|| Some(boss.name()));
         }
+        (case.ran, case.via) = (story.ran, story.via);
         case
     }
 
@@ -445,7 +532,8 @@ impl Eyes {
         let entrance = Entrance {
             nav,
             age: thief.age_ms().unwrap_or(u64::MAX / 2),
-            by_front_app: self.ancestry(&thief).iter().any(|a| a.pid == before.pid),
+            // Close relatives only. What the agent of your agent opens is not your doing any more.
+            by_front_app: self.ancestry(&thief, 8).iter().any(|a| a.pid == before.pid),
             by_explorer: self.lineup.find(thief.parent).is_some_and(|p| is_explorer(&p)),
             from_explorer: in_shell || victim.as_ref().is_some_and(is_explorer),
         };
@@ -470,7 +558,7 @@ impl Eyes {
         case.what = what;
         case.icon = thief.path.clone().map_or(Icon::Unknown, Icon::File);
         case.path = thief.path;
-        self.post.send(News::Case(case));
+        self.post.send(News::Case(Box::new(case)));
     }
 }
 
@@ -481,32 +569,6 @@ fn idle_ms() -> u64 {
         let _ = GetLastInputInfo(&mut i);
     }
     (now() as u32).wrapping_sub(i.dwTime) as u64
-}
-
-/// The script in a command line like `cmd.exe /c "C:\My Tools\backup.cmd" --all`.
-fn script_in(command: &str) -> Option<String> {
-    const ENDINGS: [&str; 9] = [".cmd", ".bat", ".ps1", ".vbs", ".js", ".mjs", ".py", ".pyw", ".sh"];
-    let script = |word: &str| {
-        let lower = word.to_ascii_lowercase();
-        ENDINGS.iter().any(|e| lower.ends_with(e)).then(|| file_name(word).to_string())
-    };
-    // A quoted word can be a command line of its own.
-    words(command).iter().find_map(|w| script(w).or_else(|| words(w).iter().find_map(|w| script(w))))
-}
-
-/// Splits at spaces, except inside quotes.
-fn words(line: &str) -> Vec<String> {
-    let mut out = vec![String::new()];
-    let mut quote = None;
-    for c in line.chars() {
-        match quote {
-            Some(q) if q == c => quote = None,
-            None if c == '"' || c == '\'' => quote = Some(c),
-            None if c.is_whitespace() || c == ';' => out.push(String::new()),
-            _ => out.last_mut().unwrap().push(c),
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -546,14 +608,96 @@ mod tests {
         assert!(Entrance { nav: 9_000, age: 5_000, by_front_app: true, ..THIEF }.is_invited());
     }
 
+    /// Tells the story behind a window. The chain starts with the program in it.
+    fn story(chain: &[(&str, &str)]) -> (String, String, String) {
+        let chain: Vec<Suspect> = chain
+            .iter()
+            .map(|(exe, command)| Suspect {
+                exe: exe.to_string(),
+                command: (!command.is_empty()).then(|| command.to_string()),
+                path: ["tasklist.exe", "telemetry.exe"]
+                    .contains(exe)
+                    .then(|| format!(r"{}\System32\{exe}", std::env::var("SystemRoot").unwrap())),
+                ..Default::default()
+            })
+            .collect();
+        let story = Story::behind(&chain, false);
+        let name = |i: usize| stem(&chain[i].exe).to_string();
+        let boss = story.boss_name.clone().or(story.boss.map(name)).unwrap_or_default();
+        let what = story.told(Duration::ZERO).replace(" for a split second", "");
+        (story.name.unwrap_or_else(|| name(story.guilty)), what, boss)
+    }
+
+    fn check(chain: &[(&str, &str)], who: &str, what: &str, boss: &str) {
+        assert_eq!(story(chain), (who.into(), what.into(), boss.into()), "{chain:#?}");
+    }
+
+    const DESKTOP: (&str, &str) = ("explorer.exe", "");
+    const TERMINAL: (&str, &str) = ("WindowsTerminal.exe", "");
+
     #[test]
-    fn finds_the_script_behind_a_shell() {
-        assert_eq!(script_in(r#"cmd.exe /c "C:\My Tools\backup.cmd" --all"#).as_deref(), Some("backup.cmd"));
-        assert_eq!(script_in(r"powershell -File C:\x\Sync.PS1").as_deref(), Some("Sync.PS1"));
-        assert_eq!(script_in(r"python.exe d:\jobs\nightly.py --fast").as_deref(), Some("nightly.py"));
-        assert_eq!(script_in(r#"pwsh -Command "& 'C:\My Tools\tidy up.ps1' -Force""#).as_deref(), Some("tidy up.ps1"));
-        assert_eq!(script_in(r#"cmd.exe /c "sync.bat --all""#).as_deref(), Some("sync.bat"));
-        assert_eq!(script_in("cmd.exe /c exit"), None);
-        assert_eq!(script_in("node.exe -e \"console.log(1)\""), None);
+    fn blames_the_app_and_not_its_tools() {
+        // Codex and opencode start git themselves. The first git is only a launcher for the second.
+        let git = ("git.exe", "git.exe status --porcelain");
+        check(&[git, git, ("ChatGPT.exe", ""), DESKTOP], "ChatGPT", "Ran git status", "explorer");
+        check(&[("tasklist.exe", "tasklist"), ("claude.exe", ""), DESKTOP], "claude", "Ran tasklist", "explorer");
+        check(&[("rg.exe", "rg.exe --files"), ("Code.exe", ""), DESKTOP], "Code", "Ran rg", "explorer");
+        // The program in the window may be gone before its command line could be read.
+        check(&[("cmd.exe", ""), ("claude.exe", ""), DESKTOP], "claude", "Ran cmd.exe", "explorer");
+    }
+
+    #[test]
+    fn mentions_the_hook() {
+        let bash = ("bash.exe", r#"bash.exe -c "node /c/hooks/format.js""#);
+        let node = ("node.exe", "node.exe /c/hooks/format.js");
+        let git = ("git.exe", "git.exe diff --name-only");
+        let (claude, shell) = (("claude.exe", ""), ("pwsh.exe", "pwsh.exe"));
+        check(&[bash, claude, shell, TERMINAL], "claude", "Ran format.js", "WindowsTerminal");
+        check(&[node, bash, claude, shell, TERMINAL], "claude", "Ran format.js", "WindowsTerminal");
+        check(&[git, node, bash, claude, shell, TERMINAL], "claude", "format.js ran git diff", "WindowsTerminal");
+    }
+
+    #[test]
+    fn packages_answer_for_themselves() {
+        let cli = ("node.exe", r"node.exe C:\npm\node_modules\@anthropic-ai\claude-code\cli.js");
+        let cmd = ("cmd.exe", r#"cmd.exe /d /s /c "tasklist""#);
+        // The terminal it runs in is innocent, and so is the editor.
+        check(&[cmd, cli, ("pwsh.exe", ""), TERMINAL], "@anthropic-ai/claude-code", "Ran tasklist", "WindowsTerminal");
+        check(&[cmd, cli, ("cmd.exe", ""), ("Code.exe", "")], "@anthropic-ai/claude-code", "Ran tasklist", "Code");
+        // But somebody else opened this window for it.
+        check(&[cli, ("Code.exe", ""), DESKTOP], "Code", "Ran @anthropic-ai/claude-code", "explorer");
+    }
+
+    #[test]
+    fn scripts_and_programs_without_an_app() {
+        let scheduler = ("svchost.exe", "");
+        let backup = ("cmd.exe", r"cmd.exe /c C:\Tools\backup.cmd");
+        let worker = ("node.exe", "node.exe worker.js");
+        check(&[backup, scheduler], "backup.cmd", "Its window was open", "svchost");
+        check(&[("cmd.exe", "cmd.exe /c tasklist"), worker], "worker.js", "Ran tasklist", "");
+        check(&[("git.exe", "git gc"), worker, backup, DESKTOP], "worker.js", "Ran git gc", "backup.cmd");
+        check(&[("telemetry.exe", "telemetry.exe -a"), scheduler], "telemetry", "Its window was open", "svchost");
+        check(
+            &[("updater.exe", "updater.exe /silent"), backup, scheduler],
+            "updater",
+            "Its window was open",
+            "svchost",
+        );
+        check(&[("cmd.exe", "cmd.exe /c tasklist"), scheduler], "cmd", "Ran tasklist", "svchost");
+        check(&[("cmd.exe", "cmd.exe"), ("pwsh.exe", ""), TERMINAL], "cmd", "Its window was open", "WindowsTerminal");
+        check(
+            &[("cmd.exe", "cmd.exe /c x.cmd"), ("adb.exe", "adb.exe fork-server server")],
+            "x.cmd",
+            "Its window was open",
+            "adb",
+        );
+    }
+
+    #[test]
+    fn apps_can_open_a_console_for_themselves() {
+        let game = Suspect { exe: "game.exe".into(), command: Some("game.exe -dev".into()), ..Default::default() };
+        let store = Suspect { exe: "store.exe".into(), ..Default::default() };
+        assert_eq!(Story::behind(&[game.clone(), store.clone()], true).guilty, 0);
+        assert_eq!(Story::behind(&[game, store], false).guilty, 1);
     }
 }

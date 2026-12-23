@@ -10,6 +10,7 @@ mod app;
 mod card;
 mod case;
 mod ears;
+mod errand;
 mod eyes;
 mod perp;
 mod plugs;

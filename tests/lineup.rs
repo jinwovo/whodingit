@@ -79,6 +79,10 @@ fn pid(id: u32) -> String {
     format!("\"pid\":{id},")
 }
 
+fn ran(command: &str) -> String {
+    format!("\"ran\":\"{command}\"")
+}
+
 /// Starts a program in a console of its own, the way Explorer or an updater would.
 fn console(command: &str) -> u32 {
     let mut line: Vec<u16> = command.encode_utf16().chain([0]).collect();
@@ -111,12 +115,29 @@ fn windows() {
     });
     stage("Black window, classic console", "flash", 15, 250, |_| {
         console("conhost.exe cmd.exe /c ping -n 1 -w 1 192.0.2.1 >nul");
-        "cmd.exe".into()
+        ran("ping")
     });
     stage("The same, on screen for about 13 ms", "flash", 15, 250, |_| {
         console("conhost.exe cmd.exe /c exit");
-        "cmd.exe".into()
+        ran("cmd.exe")
     });
+    // The way coding agents and editors run their tools and hooks.
+    let hook = std::env::temp_dir().join("whodingit test hook.cmd");
+    std::fs::write(&hook, "@exit").unwrap();
+    let hook = hook.display();
+    let commands = [
+        (r#"cmd.exe /d /s /c "tasklist | findstr /I "Code.exe Cursor.exe"""#.into(), "tasklist"),
+        (format!(r#"cmd.exe /d /s /c ""{hook}" --all""#), "whodingit test hook.cmd"),
+        (r#"powershell.exe -NoProfile -Command "$ErrorActionPreference = 'Stop'; Get-Date""#.into(), "Get-Date"),
+        (r"whoami.exe /user".into(), "whoami"),
+        (r#"conhost.exe cmd.exe /q /c "chcp 65001 >nul & where cmd""#.into(), "where"),
+    ];
+    stage("What ran in the black window", "flash", 20, 250, |i| {
+        let (command, name) = &commands[i % commands.len()];
+        console(command);
+        ran(name)
+    });
+    let _ = std::fs::remove_file(hook.to_string());
     stage("App takes the focus", "focus", 10, 900, |_| {
         pid(Command::new(EXE).args(["--perp", "focus", "350"]).spawn().unwrap().id())
     });

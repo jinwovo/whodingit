@@ -315,7 +315,7 @@ unsafe fn hear(post: &Post) -> Result<()> {
                 Heard::Started { system: true, at, .. } => alert = Some(Alert::new(at)),
                 Heard::Started { pid, .. } => {
                     if let Some(case) = played_by(pid) {
-                        post.send(News::Case(case));
+                        post.send(News::Case(Box::new(case)));
                     }
                 }
                 Heard::Stopped { pid, lasted } => {
@@ -325,7 +325,7 @@ unsafe fn hear(post: &Post) -> Result<()> {
         }
         if let Some(a) = &mut alert {
             if let Some(case) = a.solve(t, &mut toasts) {
-                post.send(News::Case(case));
+                post.send(News::Case(Box::new(case)));
                 alert = None;
             }
         }

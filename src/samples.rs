@@ -106,6 +106,20 @@ fn draw(icons: &Path, out: &Path) -> Result<()> {
     plug.path = None;
     plug.verdict = Verdict::Suspect;
 
+    let mut agent = case(
+        27,
+        Sample {
+            kind: Kind::Flash,
+            who: "Contoso Agent",
+            exe: "agent.exe",
+            icon: "agent",
+            what: "format.js ran git status for a split second",
+            ago: 1,
+            offenses: 41,
+        },
+    );
+    agent.started_by = Some("Windows Terminal Host".into());
+
     let aged = |c: &Case, ago: u64| Case { when: SystemTime::now() - Duration::from_secs(ago), ..c.clone() };
     let earlier = [aged(&update, 14 * 60), aged(&meet, 72 * 60), aged(&plug, 3 * 3600)];
     let studio = Studio::new()?;
@@ -119,6 +133,9 @@ fn draw(icons: &Path, out: &Path) -> Result<()> {
     save("case-focus", Page::Picture { case: &meet })?;
     save("case-device", Page::Picture { case: &plug })?;
     save("quiet", Page::Quiet { hotkey: "Win+Shift+D" })?;
+    let agents = [("npx weather-mcp", 9), ("npm run lint", 34), ("tasklist", 71)]
+        .map(|(ran, ago)| Case { ran: Some(ran.into()), ..aged(&agent, ago) });
+    save("case-agent", Page::Case { case: &agent, earlier: &agents, look: Look::default() })?;
 
     // The two acts of the demo, with the stamp on its way down.
     let first = [aged(&meet, 14 * 60), aged(&plug, 3 * 3600)];

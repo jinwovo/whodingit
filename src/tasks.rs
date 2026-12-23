@@ -6,6 +6,7 @@ use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::TaskScheduler::{IExecAction, ITaskFolder, ITaskService, TaskScheduler, TASK_ENUM_HIDDEN};
 use windows::Win32::System::Variant::VARIANT;
 
+use crate::errand;
 use crate::suspects::{file_name, stem};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,7 +23,12 @@ pub fn that_runs(command: &str) -> Option<String> {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         list().ok()?
     };
-    best_match(&all, command).map(|t| t.path.clone())
+    find(&all, command).map(|t| t.path.clone())
+}
+
+/// A task that says `some.bat` runs `cmd.exe /c "some.bat"`, so that is worth a second look.
+fn find<'a>(tasks: &'a [Task], command: &str) -> Option<&'a Task> {
+    best_match(tasks, command).or_else(|| best_match(tasks, &errand::told_to_cmd(command)?))
 }
 
 unsafe fn list() -> Result<Vec<Task>> {
@@ -82,16 +88,16 @@ fn expand(text: &str) -> String {
     }
 }
 
-/// The same program with the same arguments. Among several, the one with the most specific arguments.
+/// The same program with the same arguments. If there are several, the one in the same folder.
 fn best_match<'a>(tasks: &'a [Task], command: &str) -> Option<&'a Task> {
     let (program, arguments) = split(command);
-    let wanted = stem(file_name(&program)).to_lowercase();
-    let arguments = tidy(&arguments);
+    let (program, arguments) = (tidy(&program), tidy(&arguments));
+    let task_program = |t: &Task| tidy(t.program.trim_matches('"'));
     tasks
         .iter()
-        .filter(|t| stem(file_name(t.program.trim_matches('"'))).to_lowercase() == wanted)
+        .filter(|t| stem(file_name(&task_program(t))) == stem(file_name(&program)))
         .filter(|t| tidy(&t.arguments) == arguments)
-        .max_by_key(|t| t.arguments.len())
+        .max_by_key(|t| task_program(t) == program)
 }
 
 fn tidy(s: &str) -> String {
@@ -123,11 +129,26 @@ mod tests {
             task(r"\Contoso\Backup", r#""C:\Windows\System32\cmd.exe""#, r"/c  C:\Tools\Backup.cmd"),
             task(r"\Notes", "notepad.exe", ""),
         ];
-        let find = |c: &str| best_match(&all, c).map(|t| t.path.as_str());
+        let find = |c: &str| find(&all, c).map(|t| t.path.as_str());
         assert_eq!(find(r#""C:\WINDOWS\system32\cmd.exe" /c C:\Tools\backup.cmd"#), Some(r"\Contoso\Backup"));
         assert_eq!(find("CMD.EXE /c exit"), Some(r"\Other"));
         assert_eq!(find("notepad.exe"), Some(r"\Notes"));
         assert_eq!(find("cmd.exe /c something else"), None);
+    }
+
+    #[test]
+    fn finds_batch_files() {
+        let all = [
+            task(r"\Fabrikam", r"C:\Fabrikam\run.bat", ""),
+            task(r"\Contoso", r"C:\Contoso Tools\run.bat", ""),
+            task(r"\Contoso full", r#""C:\Contoso Tools\run.bat""#, "--full now"),
+            task(r"\Northwind", r"C:\Northwind\run.bat", ""),
+        ];
+        let find = |c: &str| find(&all, c).map(|t| t.path.as_str());
+        assert_eq!(find(r#"C:\Windows\SYSTEM32\cmd.exe /c "C:\Fabrikam\run.bat""#), Some(r"\Fabrikam"));
+        assert_eq!(find(r#"C:\Windows\SYSTEM32\cmd.exe /c ""C:\Contoso Tools\run.bat"""#), Some(r"\Contoso"));
+        assert_eq!(find(r#"cmd.exe /c ""C:\Contoso Tools\run.bat" --full now""#), Some(r"\Contoso full"));
+        assert_eq!(find(r#"cmd.exe /c "C:\Northwind\run.bat --other""#), None);
     }
 
     #[test]

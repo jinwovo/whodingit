@@ -101,6 +101,10 @@ pub struct Case {
     pub pid: u32,
     /// One sentence about what it did.
     pub what: String,
+    /// What ran in the black window, such as `git status`.
+    pub ran: Option<String>,
+    /// The script that ran it, such as `format.js`.
+    pub via: Option<String>,
     pub started_by: Option<String>,
     pub remedy: Option<Remedy>,
     pub lasted: Option<Duration>,
@@ -121,6 +125,8 @@ impl Case {
             icon: Icon::Unknown,
             pid: 0,
             what: String::new(),
+            ran: None,
+            via: None,
             started_by: None,
             remedy: None,
             lasted: None,
@@ -171,11 +177,11 @@ impl Case {
             self.pid,
             quote(&self.what),
         );
-        if let Some(p) = &self.path {
-            s += &format!(",\"path\":{}", quote(p));
-        }
-        if let Some(p) = &self.started_by {
-            s += &format!(",\"started_by\":{}", quote(p));
+        let more = [("ran", &self.ran), ("via", &self.via), ("path", &self.path), ("started_by", &self.started_by)];
+        for (key, value) in more {
+            if let Some(value) = value {
+                s += &format!(",\"{key}\":{}", quote(value));
+            }
         }
         s.push('}');
         s
@@ -209,7 +215,8 @@ impl Casebook {
     /// Files a finding and returns its case number. A repeat within the same moment updates the
     /// case that is already open.
     pub fn file(&mut self, mut case: Case) -> u32 {
-        if let Some(open) = self.cases.iter_mut().find(|c| c.kind == case.kind && c.who == case.who) {
+        let is_same = |c: &&mut Case| c.kind == case.kind && c.who == case.who && c.ran == case.ran;
+        if let Some(open) = self.cases.iter_mut().find(is_same) {
             let gap = case.when.duration_since(open.when).unwrap_or_default();
             if gap < case.kind.same_incident() {
                 open.when = case.when;
@@ -344,6 +351,18 @@ mod tests {
         assert_eq!(b.get(third).unwrap().offenses, 2);
         assert_eq!(b.latest().unwrap().number, third);
         assert_eq!(b.earlier(third, 5).iter().map(|c| c.who.as_str()).collect::<Vec<_>>(), ["Mail", "Chat"]);
+    }
+
+    #[test]
+    fn different_commands_are_different_cases() {
+        let mut b = Casebook::default();
+        let flash = |ran: &str| Case { ran: Some(ran.into()), ..Case::new(Kind::Flash, Verdict::Caught, "Agent", "") };
+        let first = b.file(flash("git status"));
+        assert_eq!(b.file(flash("git status")), first);
+        let second = b.file(flash("git config"));
+        assert_ne!(second, first);
+        assert_eq!(b.get(second).unwrap().offenses, 2);
+        assert!(b.get(second).unwrap().json().contains(r#""ran":"git config""#));
     }
 
     #[test]

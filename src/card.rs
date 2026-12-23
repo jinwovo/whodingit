@@ -551,7 +551,15 @@ impl Studio {
             };
             let since = ago_short(SystemTime::now().duration_since(case.when).unwrap_or_default());
             c.text(label, font(TEXT, 12.0, 400), x, y, 92.0, Align::Left, 1, FAINT)?;
-            c.text(&case.who, font(TEXT, 12.5, 600), x + 92.0, y - 0.3, width - 92.0 - 44.0, Align::Left, 1, INK)?;
+            let (name, left, room) = (font(TEXT, 12.5, 600), x + 92.0, width - 92.0 - 44.0);
+            c.text(&case.who, name, left, y - 0.3, room, Align::Left, 1, INK)?;
+            if let Some(ran) = &case.ran {
+                let used = c.width_of(&case.who, name)? + 7.0;
+                // Two or three letters would be no help.
+                if room - used > 30.0 {
+                    c.text(ran, font(TEXT, 12.0, 400), left + used, y, room - used, Align::Left, 1, SOFT)?;
+                }
+            }
             c.text(&since, font(TEXT, 12.0, 400), x, y, width, Align::Right, 1, FAINT)?;
         }
         Ok(())

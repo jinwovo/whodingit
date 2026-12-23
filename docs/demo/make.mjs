@@ -15,7 +15,7 @@ const out = root + 'target\\demo', profile = root + 'target\\demo-edge'
 const FPS = 30, SCALE = 2, SIZE = { width: 880, height: 495 }
 const edge = process.env.EDGE ?? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 
-for (const name of ['sound', 'flash', 'focus', 'device']) {
+for (const name of ['sound', 'flash', 'focus', 'device', 'agent']) {
   copyFileSync(`${root}target\\pictures\\case-${name}.png`, `${root}docs\\img\\case-${name}.png`)
 }
 for (const dir of [out, profile]) { rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true }) }

@@ -1,6 +1,6 @@
 [package]
 name = "whodingit"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "New ding, who dis? Names the Windows app behind a mystery sound, a flashing console window or a stolen focus."
 license = "MIT"

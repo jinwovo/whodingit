@@ -42,7 +42,7 @@ use crate::{ears, eyes, perp, plugs};
 
 /// Something the ears or the eyes noticed.
 pub enum News {
-    Case(Case),
+    Case(Box<Case>),
     Lasted { pid: u32, lasted: Duration },
     StartedBy { pid: u32, text: String },
 }
@@ -397,7 +397,7 @@ impl App {
                         case.what = "Staged. The detective did it.".into();
                         case.started_by = None;
                     }
-                    Some(self.book.file(case))
+                    Some(self.book.file(*case))
                 }
                 News::Lasted { pid, lasted } => {
                     self.book.lasted(pid, lasted);

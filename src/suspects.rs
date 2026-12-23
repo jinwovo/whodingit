@@ -20,6 +20,7 @@ use windows::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, GetTick
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::UI::Shell::{SHGetFileInfoW, SHGFI_EXETYPE};
 
 /// `ProcessCommandLineInformation`, available since Windows 8.1.
 const COMMAND_LINE: PROCESSINFOCLASS = PROCESSINFOCLASS(60);
@@ -82,28 +83,16 @@ impl Suspect {
 
     /// The name on the tin: the file description, or the file name when there is none.
     pub fn name(&self) -> String {
-        self.path.as_deref().and_then(description).unwrap_or_else(|| stem(&self.exe).to_string())
+        let stem = stem(&self.exe);
+        // Apps made with these often forget to put their own name there.
+        let is_borrowed = |tin: &String| ["Bun", "Electron"].contains(&tin.as_str()) && !tin.eq_ignore_ascii_case(stem);
+        self.path.as_deref().and_then(description).filter(|tin| !is_borrowed(tin)).unwrap_or_else(|| stem.to_string())
     }
 
-    /// Programs that only run something for someone else.
-    pub fn is_go_between(&self) -> bool {
-        const HOSTS: [&str; 14] = [
-            "cmd.exe",
-            "powershell.exe",
-            "pwsh.exe",
-            "conhost.exe",
-            "openconsole.exe",
-            "wscript.exe",
-            "cscript.exe",
-            "mshta.exe",
-            "rundll32.exe",
-            "python.exe",
-            "py.exe",
-            "node.exe",
-            "wsl.exe",
-            "bash.exe",
-        ];
-        HOSTS.contains(&self.exe.to_ascii_lowercase().as_str())
+    /// Whether it came with Windows.
+    pub fn is_part_of_windows(&self) -> bool {
+        let folder = format!("{}\\", std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()));
+        self.path.as_ref().and_then(|p| p.get(..folder.len())).is_some_and(|p| p.eq_ignore_ascii_case(&folder))
     }
 }
 
@@ -135,6 +124,13 @@ pub fn file_name(path: &str) -> &str {
 
 pub fn stem(exe: &str) -> &str {
     exe.strip_suffix(".exe").or_else(|| exe.strip_suffix(".EXE")).unwrap_or(exe)
+}
+
+/// Whether Windows opens a console window for this program when it starts.
+pub fn is_for_console(path: &str) -> bool {
+    let kind = unsafe { SHGetFileInfoW(&HSTRING::from(path), Default::default(), None, 0, SHGFI_EXETYPE) };
+    // The upper half is the version of Windows that an app was made for. Console programs have none.
+    kind >> 16 == 0
 }
 
 /// Reads the "File description" that Explorer shows in a file's properties.
@@ -301,6 +297,16 @@ mod tests {
         let explorer = format!(r"{}\explorer.exe", std::env::var("SystemRoot").unwrap());
         assert!(!description(&explorer).unwrap().is_empty());
         assert_eq!(description(r"C:\no\such\file.exe"), None);
+    }
+
+    #[test]
+    fn knows_console_programs() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        assert!(is_for_console(&format!(r"{windows}\System32\cmd.exe")));
+        assert!(!is_for_console(&format!(r"{windows}\explorer.exe")));
+        let suspect = |path: String| Suspect { path: Some(path), ..Default::default() };
+        assert!(suspect(format!(r"{}\System32\tasklist.exe", windows.to_uppercase())).is_part_of_windows());
+        assert!(!suspect(format!("{windows}.old\\cmd.exe")).is_part_of_windows());
     }
 
     #[test]
