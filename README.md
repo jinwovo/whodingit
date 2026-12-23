@@ -27,7 +27,7 @@ On Windows, Claude Code, Codex, opencode and the like run `git`, hooks, status l
 
 <p align="center"><img src="docs/img/case-agent.png" width="508" alt="Case card: that black window was Contoso Agent, 41st offense. Its hook format.js ran git status. Earlier windows ran npx weather-mcp, npm run lint and tasklist."></p>
 
-The card names the agent, the command and the hook in between. So you know whether to fix a hook of your own, or what to write in the bug report.
+The card names the agent, the command and the hook in between. If it's a hook of your own, you can make the window go away: pass `windowsHide: true` to Node's `spawn` or `exec`, or `creationflags=subprocess.CREATE_NO_WINDOW` to Python's `subprocess.run`. If it isn't, you know what to write in the bug report.
 
 ## Try it
 
